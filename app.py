@@ -261,6 +261,48 @@ with tab1:
         "accurately the tool can assess your skills."
     )
 
+    # ── Option A: import a pre-built profile.json ────────────────────
+    # On Streamlit Cloud the filesystem is ephemeral — profile.json is
+    # lost on every restart.  If you've already built your profile
+    # locally, download it there and re-upload it here instead of
+    # re-running the expensive extraction.
+    with st.expander("📂 Already have a profile.json? Import it here"):
+        st.caption(
+            "Build your profile locally, download it using the button at "
+            "the bottom of this tab, then upload it here on the live app. "
+            "This skips the AI extraction step entirely."
+        )
+        _json_upload = st.file_uploader(
+            "Upload profile.json",
+            type=["json"],
+            key="profile_json_import",
+            label_visibility="collapsed",
+        )
+        if _json_upload and st.button("Import profile", key="import_profile_btn"):
+            try:
+                _imported = json.load(_json_upload)
+                if not isinstance(_imported, dict):
+                    st.error("Invalid file — expected a JSON object, not an array or other type.")
+                elif "technical_skills" not in _imported:
+                    st.error(
+                        "This doesn't look like a profile.json — "
+                        "'technical_skills' key is missing."
+                    )
+                else:
+                    save_profile(_imported, PROFILE_PATH)
+                    st.session_state.profile = _imported
+                    st.session_state.match_results = []
+                    _skill_count = len(_imported.get("technical_skills", []))
+                    st.success(
+                        f"Profile imported — {_skill_count} skills loaded."
+                    )
+                    st.rerun()
+            except (json.JSONDecodeError, ValueError):
+                st.error("Could not parse file as JSON. Make sure it is a valid profile.json.")
+
+    st.divider()
+
+    # ── Option B: build from documents ───────────────────────────────
     uploaded_files = st.file_uploader(
         "Upload documents",
         type=["pdf", "docx", "txt"],
@@ -292,9 +334,15 @@ with tab1:
         if skill_count == 0:
             st.warning(
                 "⚠️ Profile built but no skills were detected. "
-                "This can happen if the documents are scanned images (not selectable text), "
-                "or if the AI response was cut short. Try uploading your main CV only and "
-                "rebuilding, or check that your PDF contains selectable text."
+                "Possible causes: \n\n"
+                "- **API key issue** — check that ANTHROPIC_API_KEY is set correctly "
+                "in Streamlit Cloud secrets (Settings → Secrets). "
+                "Error details appear in the Streamlit Cloud app logs.\n\n"
+                "- **Scanned PDF** — if your documents are image-based (not selectable text), "
+                "Claude cannot read them. Try uploading a DOCX version instead.\n\n"
+                "- **Too many documents** — try uploading your main CV only and rebuilding.\n\n"
+                "If your profile works locally, use **Download profile.json** (shown below "
+                "after any successful build) and **Import it here** instead."
             )
         else:
             st.success(f"Profile built and saved — {skill_count} skills detected.")
@@ -449,6 +497,25 @@ with tab1:
                 _settings = _load_settings()
                 _settings["base_cv_filename"] = _selected_cv
                 _save_settings(_settings)
+
+        # ── Profile export ────────────────────────────────────────────
+        # Download profile.json so it can be re-uploaded on Streamlit
+        # Cloud or shared between devices without re-running extraction.
+        st.divider()
+        _profile_json_str = json.dumps(
+            st.session_state.profile, indent=2, default=str
+        )
+        st.download_button(
+            label="⬇️ Download profile.json",
+            data=_profile_json_str,
+            file_name="profile.json",
+            mime="application/json",
+            help=(
+                "Save your profile to disk. Upload it using the import "
+                "option at the top of this tab to restore it on any "
+                "device or after a Streamlit Cloud restart."
+            ),
+        )
 
 
 # ═════════════════════════════════════════════
