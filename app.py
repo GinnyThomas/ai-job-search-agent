@@ -585,6 +585,38 @@ with tab2:
             if jobs.empty:
                 st.error("No jobs found. Try a different title or location.")
             else:
+                # Diagnostic: count how many fetched jobs have a real description.
+                # Job boards often block cloud infrastructure IPs (Streamlit runs on AWS),
+                # returning job listings but with empty description fields.
+                # Log this to stdout so it's visible in Streamlit Cloud app logs.
+                jobs_list_preview = jobs.to_dict("records")
+                _with_desc = sum(
+                    1 for j in jobs_list_preview
+                    if isinstance(j.get("description"), str) and j["description"].strip()
+                )
+                print(
+                    f"[Search] Found {len(jobs_list_preview)} jobs, "
+                    f"{_with_desc} have a non-empty description "
+                    f"({100 * _with_desc // len(jobs_list_preview) if jobs_list_preview else 0}%)"
+                )
+
+                if _with_desc == 0:
+                    st.warning(
+                        "⚠️ Jobs were fetched but **none have a description** — match scores "
+                        "will all show as Weak because there's nothing to score against. "
+                        "This happens when job boards block automated scraping from cloud "
+                        "servers (Streamlit runs on AWS). \n\n"
+                        "**To get accurate matches:** go to **🎯 Am I a good fit?** and paste "
+                        "a job description directly — that tab works perfectly from the cloud."
+                    )
+                elif _with_desc < len(jobs_list_preview) // 2:
+                    st.info(
+                        f"ℹ️ Only {_with_desc} of {len(jobs_list_preview)} jobs have a full "
+                        "description — some match scores may be unreliable. "
+                        "Job boards occasionally block cloud scrapers. "
+                        "Use **🎯 Am I a good fit?** to check specific roles with a pasted description."
+                    )
+
                 st.success(
                     f"Found {len(jobs)} roles. Matching against your profile…"
                 )
@@ -631,6 +663,24 @@ with tab2:
         col_s, col_p, col_w, _ = st.columns([1, 1, 1, 3])
         col_s.metric("🟢 Strong", counts["Strong"])
         col_p.metric("🟡 Potential", counts["Potential"])
+
+        # If everything is Weak, surface a likely cause rather than leaving
+        # the user wondering why their strong profile matches nothing.
+        if counts["Strong"] == 0 and counts["Potential"] == 0 and counts["Weak"] > 0:
+            _desc_rate = sum(
+                1 for r in results
+                if isinstance(r["_job"].get("description"), str)
+                and r["_job"]["description"].strip()
+            )
+            if _desc_rate == 0:
+                st.warning(
+                    "All matches are Weak because none of the fetched jobs included a job "
+                    "description — the matcher has nothing to score against. This is a "
+                    "known limitation when running on cloud servers (job boards block "
+                    "automated scraping from AWS/cloud IPs). \n\n"
+                    "👉 **Use the 🎯 Am I a good fit? tab** — paste any job description "
+                    "directly to get accurate scoring, gap analysis, and a tailored CV."
+                )
         col_w.metric("🔴 Weak", counts["Weak"])
 
         hide_weak = st.checkbox("Hide Weak matches", value=True)
